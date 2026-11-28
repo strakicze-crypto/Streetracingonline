@@ -473,11 +473,17 @@ async function loadPlayerModel() {
     const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=6', resolve, undefined, reject));
     const model = collada.scene;
 
-    // SketchUp exports contain separate line geometry for visible edges.
-    // Remove these line objects to eliminate the white triangulation overlay.
+    // SketchUp exports line geometry for both construction edges and some lamp details.
+    // Remove neutral triangulation lines, but keep red line geometry used by the rear lamps.
     const edgeObjects = [];
     model.traverse(object => {
-      if (object.isLine || object.isLineSegments || object.isLineLoop) edgeObjects.push(object);
+      if (!(object.isLine || object.isLineSegments || object.isLineLoop)) return;
+      const lineMaterials = Array.isArray(object.material) ? object.material : [object.material];
+      const isRedLampDetail = lineMaterials.some(material => {
+        const color = material && material.color;
+        return !!color && color.r > 0.18 && color.r > color.g * 1.6 && color.r > color.b * 1.6;
+      });
+      if (!isRedLampDetail) edgeObjects.push(object);
     });
     edgeObjects.forEach(object => {
       if (object.parent) object.parent.remove(object);
@@ -526,13 +532,27 @@ async function loadPlayerModel() {
     model.position.z -= center.z;
     model.position.y -= bounds.min.y;
 
-    // Use the original COLLADA model while the rebuilt material bindings are being corrected.
-    // Keep imported material colors intact; only enable normal scene shadows.
+    // The original SketchUp file assigns a very dark "material_5" to several
+    // exterior body groups. Repaint those sheet-metal groups in the same silver family
+    // as the other painted panels; retain the dedicated black trim and lamp groups.
+    const silverBodyGroups = new Set([
+      "Group_1", "Group_2", "Group_3", "Group_12",
+      "Group_15", "Group_16", "Group_19", "Group_21"
+    ]);
     model.traverse(object => {
       if (!object.isMesh) return;
       object.castShadow = true;
       object.receiveShadow = true;
       if (!object.material) return;
+
+      let isExteriorBody = false;
+      for (let parent = object.parent; parent && parent !== model; parent = parent.parent) {
+        if (silverBodyGroups.has(parent.name)) {
+          isExteriorBody = true;
+          break;
+        }
+      }
+
       const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
       const materials = sourceMaterials.map(source => {
         const material = source.clone();
@@ -540,6 +560,15 @@ async function loadPlayerModel() {
         // Some exported Stilo body panels have reversed face winding; render both sides
         // so the exterior sheet metal does not disappear and expose the cabin interior.
         material.side = THREE.DoubleSide;
+
+        if (isExteriorBody && source.name === "material_5" && material.color) {
+          material.color.set(0xa6afb5);
+          if ('metalness' in material) material.metalness = 0.42;
+          if ('roughness' in material) material.roughness = 0.42;
+          if (material.specular && material.specular.setHex) material.specular.setHex(0x555b60);
+          if ('shininess' in material) material.shininess = 42;
+        }
+
         material.needsUpdate = true;
         return material;
       });
