@@ -532,13 +532,14 @@ async function loadPlayerModel() {
     model.position.z -= center.z;
     model.position.y -= bounds.min.y;
 
-    // The original SketchUp file assigns a very dark "material_5" to several
-    // exterior body groups. Repaint those sheet-metal groups in the same silver family
-    // as the other painted panels; retain the dedicated black trim and lamp groups.
+    // Recolor near-black painted surfaces in the exterior body groups.
+    // COLLADA material names are not preserved consistently by every Three.js loader
+    // version, so identify the imported dark paint by its actual color instead.
     const silverBodyGroups = new Set([
       "Group_1", "Group_2", "Group_3", "Group_12",
       "Group_15", "Group_16", "Group_19", "Group_21"
     ]);
+    let silverPanelsUpdated = 0;
     model.traverse(object => {
       if (!object.isMesh) return;
       object.castShadow = true;
@@ -546,27 +547,30 @@ async function loadPlayerModel() {
       if (!object.material) return;
 
       let isExteriorBody = false;
-      for (let parent = object.parent; parent && parent !== model; parent = parent.parent) {
-        if (silverBodyGroups.has(parent.name)) {
-          isExteriorBody = true;
-          break;
-        }
+      let insideWheelOrPlastic = false;
+      for (let node = object; node && node !== model; node = node.parent) {
+        if (silverBodyGroups.has(node.name)) isExteriorBody = true;
+        if (/tire_wheel|inner_rim_|rim_wheel_|Group_14/i.test(node.name)) insideWheelOrPlastic = true;
       }
 
       const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
       const materials = sourceMaterials.map(source => {
         const material = source.clone();
         if ('wireframe' in material) material.wireframe = false;
-        // Some exported Stilo body panels have reversed face winding; render both sides
-        // so the exterior sheet metal does not disappear and expose the cabin interior.
+        // Keep the imported exterior surfaces visible from either side.
         material.side = THREE.DoubleSide;
 
-        if (isExteriorBody && source.name === "material_5" && material.color) {
+        const color = source.color;
+        const isNearBlackPaint = !!color &&
+          color.r < 0.17 && color.g < 0.17 && color.b < 0.17;
+
+        if (isExteriorBody && !insideWheelOrPlastic && isNearBlackPaint && material.color) {
           material.color.set(0xa6afb5);
           if ('metalness' in material) material.metalness = 0.42;
           if ('roughness' in material) material.roughness = 0.42;
           if (material.specular && material.specular.setHex) material.specular.setHex(0x555b60);
           if ('shininess' in material) material.shininess = 42;
+          silverPanelsUpdated++;
         }
 
         material.needsUpdate = true;
@@ -574,6 +578,7 @@ async function loadPlayerModel() {
       });
       object.material = Array.isArray(object.material) ? materials : materials[0];
     });
+    console.info('Stilo silver body materials updated:', silverPanelsUpdated);
     player.remove(fallbackPlayer);
     player.add(model);
 
