@@ -580,12 +580,13 @@ async function loadPlayerModel() {
     });
     console.info('Stilo silver body materials updated:', silverPanelsUpdated);
 
-    // Temporary on-screen report: expose the actual mesh hierarchy/materials loaded
-    // by ColladaLoader so the next fix is based on runtime facts, not guessed names.
+    // Diagnostic v12: report real world-space bounds for dark meshes.
+    // Identify body panels by actual position rather than guessed SketchUp names.
     const diagnosticRows = [];
     const groupHits = new Set();
     let meshCount = 0;
     let darkMaterialCount = 0;
+    model.updateMatrixWorld(true);
     model.traverse(object => {
       if (!object.isMesh) return;
       meshCount++;
@@ -595,33 +596,37 @@ async function loadPlayerModel() {
         if (silverBodyGroups.has(node.name)) groupHits.add(node.name);
       }
       const mats = Array.isArray(object.material) ? object.material : [object.material];
-      const darkMats = mats.filter(mat => mat && mat.color &&
-        mat.color.r < 0.17 && mat.color.g < 0.17 && mat.color.b < 0.17);
-      if (darkMats.length) {
-        darkMaterialCount += darkMats.length;
-        if (diagnosticRows.length < 24) {
-          const colors = darkMats.map(mat =>
-            (mat.name || 'unnamed') + ':' + '#' + mat.color.getHexString()
-          ).join(',');
-          diagnosticRows.push(
-            (object.name || '(mesh bez jmena)') + ' [' + colors + '] {' +
-            ancestry.slice(0, 5).join(' > ') + '}'
-          );
-        }
-      }
+      const darkMats = mats.filter(material => material && material.color &&
+        material.color.r < 0.17 && material.color.g < 0.17 && material.color.b < 0.17);
+      if (!darkMats.length) return;
+      darkMaterialCount += darkMats.length;
+      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+      const bounds = object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      const colors = darkMats.map(material =>
+        (material.name || 'unnamed') + ':' + '#' + material.color.getHexString()
+      ).join(',');
+      diagnosticRows.push(
+        'id' + object.id + ' ' + colors +
+        ' C(' + [center.x, center.y, center.z].map(v => v.toFixed(2)).join(',') + ')' +
+        ' S(' + [size.x, size.y, size.z].map(v => v.toFixed(2)).join(',') + ')' +
+        ' {' + ancestry.slice(0, 5).join(' > ') + '}'
+      );
     });
     const diagnosticPanel = document.createElement('div');
     diagnosticPanel.id = 'stilo-model-diagnostic';
     diagnosticPanel.style.cssText =
-      'position:fixed;left:8px;top:310px;width:min(94vw,390px);max-height:24vh;' +
-      'overflow:auto;z-index:99999;background:rgba(0,0,0,.86);color:#fff;' +
+      'position:fixed;left:8px;top:280px;width:min(96vw,430px);max-height:42vh;' +
+      'overflow:auto;z-index:99999;background:rgba(0,0,0,.9);color:#fff;' +
       'padding:7px;border:1px solid #f0c84b;border-radius:6px;' +
-      'font:9px/1.35 monospace;white-space:pre-wrap;pointer-events:none;';
+      'font:9px/1.35 monospace;white-space:pre-wrap;pointer-events:auto;';
     diagnosticPanel.textContent =
-      'MODEL DIAGNOSTIKA v11\n' +
-      'meshe: ' + meshCount + ' | tmave materialy: ' + darkMaterialCount + '\n' +
-      'nalezene skupiny karoserie: ' + Array.from(groupHits).join(', ') + '\n' +
-      diagnosticRows.join('\n');
+      'MODEL DIAGNOSTIKA v12\\n' +
+      'meshe: ' + meshCount + ' | tmave materialy: ' + darkMaterialCount + '\\n' +
+      'skupiny: ' + (Array.from(groupHits).join(', ') || 'zadne pojmenovane skupiny') + '\\n' +
+      'C = stred objektu (X,Y,Z), S = rozmery (X,Y,Z)\\n' +
+      diagnosticRows.join('\\n');
     document.body.appendChild(diagnosticPanel);
     player.remove(fallbackPlayer);
     player.add(model);
