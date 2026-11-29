@@ -532,39 +532,49 @@ async function loadPlayerModel() {
     model.position.z -= center.z;
     model.position.y -= bounds.min.y;
 
-    // Recolor near-black painted surfaces in the exterior body groups.
-    // COLLADA material names are not preserved consistently by every Three.js loader
-    // version, so identify the imported dark paint by its actual color instead.
-    const silverBodyGroups = new Set([
-      "Group_1", "Group_2", "Group_3", "Group_12",
-      "Group_15", "Group_16", "Group_19", "Group_21"
+    // The COLLADA hierarchy is flattened into SketchUp_Instance_N names by
+    // Three.js. The old Group_N name test therefore never matched anything.
+    // Use the verified runtime instance IDs plus world-space height to target
+    // upper exterior panels while leaving wheel groups and low underbody parts dark.
+    const silverPanelInstances = new Set([
+      "SketchUp_Instance_3", "SketchUp_Instance_5",
+      "SketchUp_Instance_6", "SketchUp_Instance_7",
+      "SketchUp_Instance_9", "SketchUp_Instance_18",
+      "SketchUp_Instance_20"
     ]);
     let silverPanelsUpdated = 0;
+    model.updateMatrixWorld(true);
     model.traverse(object => {
       if (!object.isMesh) return;
       object.castShadow = true;
       object.receiveShadow = true;
       if (!object.material) return;
 
-      let isExteriorBody = false;
-      let insideWheelOrPlastic = false;
+      let isSilverPanelInstance = false;
+      let insideWheelOrDetail = false;
       for (let node = object; node && node !== model; node = node.parent) {
-        if (silverBodyGroups.has(node.name)) isExteriorBody = true;
-        if (/tire_wheel|inner_rim_|rim_wheel_|Group_14/i.test(node.name)) insideWheelOrPlastic = true;
+        if (silverPanelInstances.has(node.name)) isSilverPanelInstance = true;
+        if (/tire_wheel|inner_rim_|rim_wheel_|SketchUp_Instance_(8|17|21|24|25|27)/i.test(node.name)) {
+          insideWheelOrDetail = true;
+        }
       }
+      if (!isSilverPanelInstance || insideWheelOrDetail) return;
+
+      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+      const worldBounds = object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
+      const worldCenter = worldBounds.getCenter(new THREE.Vector3());
+      // Body skin sits above the sill line; exclude lower chassis and wheel parts.
+      if (worldCenter.y < 1.0) return;
 
       const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
       const materials = sourceMaterials.map(source => {
         const material = source.clone();
         if ('wireframe' in material) material.wireframe = false;
-        // Keep the imported exterior surfaces visible from either side.
         material.side = THREE.DoubleSide;
-
         const color = source.color;
-        const isNearBlackPaint = !!color &&
+        const isNearBlack = !!color &&
           color.r < 0.17 && color.g < 0.17 && color.b < 0.17;
-
-        if (isExteriorBody && !insideWheelOrPlastic && isNearBlackPaint && material.color) {
+        if (isNearBlack && material.color) {
           material.color.set(0xa6afb5);
           if ('metalness' in material) material.metalness = 0.42;
           if ('roughness' in material) material.roughness = 0.42;
@@ -572,7 +582,6 @@ async function loadPlayerModel() {
           if ('shininess' in material) material.shininess = 42;
           silverPanelsUpdated++;
         }
-
         material.needsUpdate = true;
         return material;
       });
@@ -580,54 +589,6 @@ async function loadPlayerModel() {
     });
     console.info('Stilo silver body materials updated:', silverPanelsUpdated);
 
-    // Diagnostic v12: report real world-space bounds for dark meshes.
-    // Identify body panels by actual position rather than guessed SketchUp names.
-    const diagnosticRows = [];
-    const groupHits = new Set();
-    let meshCount = 0;
-    let darkMaterialCount = 0;
-    model.updateMatrixWorld(true);
-    model.traverse(object => {
-      if (!object.isMesh) return;
-      meshCount++;
-      const ancestry = [];
-      for (let node = object; node && node !== model; node = node.parent) {
-        if (node.name) ancestry.push(node.name);
-        if (silverBodyGroups.has(node.name)) groupHits.add(node.name);
-      }
-      const mats = Array.isArray(object.material) ? object.material : [object.material];
-      const darkMats = mats.filter(material => material && material.color &&
-        material.color.r < 0.17 && material.color.g < 0.17 && material.color.b < 0.17);
-      if (!darkMats.length) return;
-      darkMaterialCount += darkMats.length;
-      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
-      const bounds = object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
-      const center = bounds.getCenter(new THREE.Vector3());
-      const size = bounds.getSize(new THREE.Vector3());
-      const colors = darkMats.map(material =>
-        (material.name || 'unnamed') + ':' + '#' + material.color.getHexString()
-      ).join(',');
-      diagnosticRows.push(
-        'id' + object.id + ' ' + colors +
-        ' C(' + [center.x, center.y, center.z].map(v => v.toFixed(2)).join(',') + ')' +
-        ' S(' + [size.x, size.y, size.z].map(v => v.toFixed(2)).join(',') + ')' +
-        ' {' + ancestry.slice(0, 5).join(' > ') + '}'
-      );
-    });
-    const diagnosticPanel = document.createElement('div');
-    diagnosticPanel.id = 'stilo-model-diagnostic';
-    diagnosticPanel.style.cssText =
-      'position:fixed;left:8px;top:280px;width:min(96vw,430px);max-height:42vh;' +
-      'overflow:auto;z-index:99999;background:rgba(0,0,0,.9);color:#fff;' +
-      'padding:7px;border:1px solid #f0c84b;border-radius:6px;' +
-      'font:9px/1.35 monospace;white-space:pre-wrap;pointer-events:auto;';
-    diagnosticPanel.textContent =
-      'MODEL DIAGNOSTIKA v12\\n' +
-      'meshe: ' + meshCount + ' | tmave materialy: ' + darkMaterialCount + '\\n' +
-      'skupiny: ' + (Array.from(groupHits).join(', ') || 'zadne pojmenovane skupiny') + '\\n' +
-      'C = stred objektu (X,Y,Z), S = rozmery (X,Y,Z)\\n' +
-      diagnosticRows.join('\\n');
-    document.body.appendChild(diagnosticPanel);
     player.remove(fallbackPlayer);
     player.add(model);
 
