@@ -579,6 +579,50 @@ async function loadPlayerModel() {
       object.material = Array.isArray(object.material) ? materials : materials[0];
     });
     console.info('Stilo silver body materials updated:', silverPanelsUpdated);
+
+    // Temporary on-screen report: expose the actual mesh hierarchy/materials loaded
+    // by ColladaLoader so the next fix is based on runtime facts, not guessed names.
+    const diagnosticRows = [];
+    const groupHits = new Set();
+    let meshCount = 0;
+    let darkMaterialCount = 0;
+    model.traverse(object => {
+      if (!object.isMesh) return;
+      meshCount++;
+      const ancestry = [];
+      for (let node = object; node && node !== model; node = node.parent) {
+        if (node.name) ancestry.push(node.name);
+        if (silverBodyGroups.has(node.name)) groupHits.add(node.name);
+      }
+      const mats = Array.isArray(object.material) ? object.material : [object.material];
+      const darkMats = mats.filter(mat => mat && mat.color &&
+        mat.color.r < 0.17 && mat.color.g < 0.17 && mat.color.b < 0.17);
+      if (darkMats.length) {
+        darkMaterialCount += darkMats.length;
+        if (diagnosticRows.length < 24) {
+          const colors = darkMats.map(mat =>
+            (mat.name || 'unnamed') + ':' + '#' + mat.color.getHexString()
+          ).join(',');
+          diagnosticRows.push(
+            (object.name || '(mesh bez jmena)') + ' [' + colors + '] {' +
+            ancestry.slice(0, 5).join(' > ') + '}'
+          );
+        }
+      }
+    });
+    const diagnosticPanel = document.createElement('div');
+    diagnosticPanel.id = 'stilo-model-diagnostic';
+    diagnosticPanel.style.cssText =
+      'position:fixed;left:8px;top:310px;width:min(94vw,390px);max-height:24vh;' +
+      'overflow:auto;z-index:99999;background:rgba(0,0,0,.86);color:#fff;' +
+      'padding:7px;border:1px solid #f0c84b;border-radius:6px;' +
+      'font:9px/1.35 monospace;white-space:pre-wrap;pointer-events:none;';
+    diagnosticPanel.textContent =
+      'MODEL DIAGNOSTIKA v11\n' +
+      'meshe: ' + meshCount + ' | tmave materialy: ' + darkMaterialCount + '\n' +
+      'nalezene skupiny karoserie: ' + Array.from(groupHits).join(', ') + '\n' +
+      diagnosticRows.join('\n');
+    document.body.appendChild(diagnosticPanel);
     player.remove(fallbackPlayer);
     player.add(model);
 
