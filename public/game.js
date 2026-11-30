@@ -470,7 +470,7 @@ async function loadPlayerModel() {
   try {
     const { ColladaLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/ColladaLoader.js');
     const loader = new ColladaLoader();
-    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=14', resolve, undefined, reject));
+    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=15', resolve, undefined, reject));
     const model = collada.scene;
 
     // SketchUp exports line geometry for both construction edges and some lamp details.
@@ -532,7 +532,27 @@ async function loadPlayerModel() {
     model.position.z -= center.z;
     model.position.y -= bounds.min.y;
 
-    // Body paint is unified in the COLLADA source material (model.dae).
+    // The silver panels use two source materials with the same paint color.
+    // Add a restrained material self-light so reversed/uneven SketchUp normals
+    // cannot make one half of the body appear charcoal while the other is silver.
+    const silverPaintNames = new Set(["_1", "material_5"]);
+    model.traverse(object => {
+      if (!object.isMesh || !object.material) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (!material) continue;
+        material.side = THREE.DoubleSide;
+        if (silverPaintNames.has(material.name)) {
+          if (material.emissive && material.emissive.copy) {
+            material.emissive.copy(material.color).multiplyScalar(0.42);
+            material.emissiveIntensity = 0.7;
+          }
+          if ("roughness" in material) material.roughness = 0.48;
+          material.needsUpdate = true;
+        }
+      }
+    });
+
 
 
     player.remove(fallbackPlayer);
