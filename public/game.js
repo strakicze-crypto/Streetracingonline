@@ -532,62 +532,8 @@ async function loadPlayerModel() {
     model.position.z -= center.z;
     model.position.y -= bounds.min.y;
 
-    // The COLLADA hierarchy is flattened into SketchUp_Instance_N names by
-    // Three.js. The old Group_N name test therefore never matched anything.
-    // Use the verified runtime instance IDs plus world-space height to target
-    // upper exterior panels while leaving wheel groups and low underbody parts dark.
-    const silverPanelInstances = new Set([
-      "SketchUp_Instance_3", "SketchUp_Instance_5",
-      "SketchUp_Instance_6", "SketchUp_Instance_7",
-      "SketchUp_Instance_9", "SketchUp_Instance_18",
-      "SketchUp_Instance_20"
-    ]);
-    let silverPanelsUpdated = 0;
-    model.updateMatrixWorld(true);
-    model.traverse(object => {
-      if (!object.isMesh) return;
-      object.castShadow = true;
-      object.receiveShadow = true;
-      if (!object.material) return;
+    // Body paint is unified in the COLLADA source material (model.dae).
 
-      let isSilverPanelInstance = false;
-      let insideWheelOrDetail = false;
-      for (let node = object; node && node !== model; node = node.parent) {
-        if (silverPanelInstances.has(node.name)) isSilverPanelInstance = true;
-        if (/tire_wheel|inner_rim_|rim_wheel_|SketchUp_Instance_(8|17|21|24|25|27)/i.test(node.name)) {
-          insideWheelOrDetail = true;
-        }
-      }
-      if (!isSilverPanelInstance || insideWheelOrDetail) return;
-
-      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
-      const worldBounds = object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
-      const worldCenter = worldBounds.getCenter(new THREE.Vector3());
-      // Body skin sits above the sill line; exclude lower chassis and wheel parts.
-      if (worldCenter.y < 1.0) return;
-
-      const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
-      const materials = sourceMaterials.map(source => {
-        const material = source.clone();
-        if ('wireframe' in material) material.wireframe = false;
-        material.side = THREE.DoubleSide;
-        const color = source.color;
-        const isNearBlack = !!color &&
-          color.r < 0.17 && color.g < 0.17 && color.b < 0.17;
-        if (isNearBlack && material.color) {
-          material.color.set(0xa6afb5);
-          if ('metalness' in material) material.metalness = 0.42;
-          if ('roughness' in material) material.roughness = 0.42;
-          if (material.specular && material.specular.setHex) material.specular.setHex(0x555b60);
-          if ('shininess' in material) material.shininess = 42;
-          silverPanelsUpdated++;
-        }
-        material.needsUpdate = true;
-        return material;
-      });
-      object.material = Array.isArray(object.material) ? materials : materials[0];
-    });
-    console.info('Stilo silver body materials updated:', silverPanelsUpdated);
 
     player.remove(fallbackPlayer);
     player.add(model);
