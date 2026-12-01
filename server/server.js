@@ -19,7 +19,7 @@ app.post("/api/scores", (req, res) => {
   const score = Math.floor(Number(req.body?.score));
   const distance = Math.max(0, Math.min(100000, Number(req.body?.distance) || 0));
   const overtakes = Math.max(0, Math.min(100000, Math.floor(Number(req.body?.overtakes) || 0)));
-  if (name.length < 2 || !Number.isFinite(score) || score < 1 || score > 100000000) return res.status(400).json({ error: "Invalid score" });
+  if (name.length < 2 || !Number.isFinite(score) || score < 0 || score > 100000000) return res.status(400).json({ error: "Invalid score" });
   const existing = leaderboard.find(entry => entry.name.toLocaleLowerCase() === name.toLocaleLowerCase());
   if (!existing) leaderboard.push({ name, score, distance, overtakes, at: Date.now() });
   else if (score > existing.score) Object.assign(existing, { name, score, distance, overtakes, at: Date.now() });
