@@ -10,6 +10,11 @@ const bestDistanceEl = document.getElementById("best-distance");
 const hintEl = document.getElementById("hint");
 const difficultyScreen = document.getElementById("difficulty-screen");
 const pauseScreen = document.getElementById("pause-screen");
+const gameOverScreen = document.getElementById("game-over-screen");
+const livesEl = document.getElementById("lives");
+const gameOverScoreEl = document.getElementById("game-over-score");
+const gameOverDistanceEl = document.getElementById("game-over-distance");
+const gameOverLeaderboard = document.getElementById("game-over-leaderboard");
 const pauseButton = document.getElementById("pause-button");
 const nicknameInput = document.getElementById("nickname-input");
 const nicknameStep = document.getElementById("nickname-step");
@@ -583,6 +588,8 @@ let overtakes = 0;
 let collectedPoints = 0;
 let collisionPenalties = 0;
 let collisionCooldown = 0;
+let lives = 100;
+let gameOver = false;
 const bestDistanceKey = "sro_best_distance_km";
 let bestDistanceKm = 0;
 try { bestDistanceKm = Number(localStorage.getItem(bestDistanceKey)) || 0; } catch {}
@@ -623,6 +630,10 @@ function applyDifficulty(trafficCount, resetRun = false) {
     traffic.mesh.position.z = traffic.z;
   });
   if (resetRun) resetRace();
+  if (livesEl) {
+    livesEl.hidden = activeTrafficCount === 0;
+    livesEl.textContent = "ŽIVOTY " + lives;
+  }
   gameStarted = true;
   gamePaused = false;
   difficultyScreen.classList.add("hidden");
@@ -639,27 +650,42 @@ function showDifficulty() {
   gameStarted = false;
 }
 function scoreNow() { return Math.max(0, collectedPoints - collisionPenalties); }
-async function saveScore() {
-  if (!nickname || !gameStarted || scoreNow() <= 0) return;
+async function saveScore(force = false) {
+  if (!nickname || (!gameStarted && !force)) return;
   try {
-    await fetch("/api/scores", { method: "POST", headers: { "Content-Type": "application/json" },
+    const response = await fetch("/api/scores", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: nickname, score: scoreNow(), distance: Number((travel / 1000).toFixed(2)), overtakes }) });
-  } catch {}
+    if (!response.ok) throw new Error("Score se nepodařilo uložit.");
+  } catch (error) { console.warn("Score save failed:", error); }
 }
-async function loadLeaderboard() {
-  leaderboardList.innerHTML = "<li>Načítám výsledky…</li>";
+async function loadLeaderboard(target = leaderboardList) {
+  if (!target) return;
+  target.innerHTML = "<li>Načítám výsledky…</li>";
   try {
     const response = await fetch("/api/scores");
     const data = await response.json();
-    leaderboardList.innerHTML = "";
-    if (!data.scores?.length) { leaderboardList.innerHTML = "<li>Zatím tu nejsou žádné výsledky.</li>"; return; }
+    target.innerHTML = "";
+    if (!data.scores?.length) { target.innerHTML = "<li>Zatím tu nejsou žádné výsledky.</li>"; return; }
     data.scores.slice(0, 10).forEach((entry, index) => {
       const li = document.createElement("li");
       const name = document.createElement("span"); name.textContent = (index + 1) + ". " + entry.name;
       const score = document.createElement("strong"); score.textContent = Number(entry.score).toLocaleString("cs-CZ");
-      li.append(name, score); leaderboardList.append(li);
+      li.append(name, score); target.append(li);
     });
-  } catch { leaderboardList.innerHTML = "<li>Žebříček se nepodařilo načíst.</li>"; }
+  } catch { target.innerHTML = "<li>Žebříček se nepodařilo načíst.</li>"; }
+}
+async function finishGame() {
+  if (gameOver) return;
+  gameOver = true;
+  gamePaused = true;
+  speedKmh = 0;
+  if (hintEl) { hintEl.textContent = "GAME OVER"; hintEl.style.color = "#ff5968"; }
+  if (gameOverScoreEl) gameOverScoreEl.textContent = scoreNow().toLocaleString("cs-CZ");
+  if (gameOverDistanceEl) gameOverDistanceEl.textContent = (travel / 1000).toFixed(2) + " km";
+  await saveScore(true);
+  gameStarted = false;
+  gameOverScreen.classList.remove("hidden");
+  await loadLeaderboard(gameOverLeaderboard);
 }
 function openPause() {
   if (!gameStarted || gamePaused) return;
@@ -672,6 +698,10 @@ function openPause() {
 function closePause() { gamePaused = false; pauseScreen.classList.add("hidden"); }
 function resetRace() {
   speedKmh = 0; laneX = 0; lateralVelocity = 0; travel = 0; overtakes = 0; collectedPoints = 0; collisionPenalties = 0; collisionCooldown = 0;
+  lives = 100;
+  gameOver = false;
+  if (livesEl) { livesEl.textContent = "ŽIVOTY 100"; livesEl.hidden = activeTrafficCount === 0; }
+  if (gameOverScreen) gameOverScreen.classList.add("hidden");
   if (driveScoreEl) driveScoreEl.textContent = "BODY 0";
   if (overtakesEl) overtakesEl.textContent = "PŘEDJETÍ 0";
   if (distanceEl) distanceEl.textContent = "JÍZDA 0.00 KM";
@@ -693,7 +723,16 @@ nicknameSave.addEventListener("click", () => {
 });
 nicknameInput.addEventListener("keydown", e => { if (e.key === "Enter") nicknameSave.click(); });
 if (nickname) { nicknameInput.value = nickname; nicknameStep.hidden = true; difficultyStep.hidden = false; }
-difficultyScreen.querySelectorAll("[data-traffic]").forEach(button => button.addEventListener("click", () => applyDifficulty(Number(button.dataset.traffic))));
+difficultyScreen.querySelectorAll("[data-traffic]").forEach(button => button.addEventListener("click", () => applyDifficulty(Number(button.dataset.traffic), true)));
+document.getElementById("game-over-new").addEventListener("click", () => applyDifficulty(activeTrafficCount, true));
+document.getElementById("game-over-menu").addEventListener("click", () => {
+  gameOverScreen.classList.add("hidden");
+  gamePaused = true;
+  gameStarted = false;
+  difficultyStep.hidden = false;
+  nicknameStep.hidden = true;
+  difficultyScreen.classList.remove("hidden");
+});
 pauseButton.addEventListener("click", openPause);
 resumeButton.addEventListener("click", closePause);
 changeDifficultyButton.addEventListener("click", showDifficulty);
@@ -1102,6 +1141,7 @@ function animate(now) {
   // Traffic moves at its own speed. Faster driving closes the gap and allows overtaking.
   collisionCooldown = Math.max(0, collisionCooldown - dt);
   trafficCars.slice(0, activeTrafficCount).forEach(traffic => {
+    if (gameOver) return;
     traffic.z += ((speedKmh - traffic.speed) / 3.6) * dt;
     if (traffic.z > 12) {
       overtakes += 1;
@@ -1151,6 +1191,10 @@ function animate(now) {
       laneX = THREE.MathUtils.clamp(laneX + (laneX <= traffic.lane ? -1.8 : 1.8), -7.1, 7.1);
       collisionCooldown = 1.25;
       collisionPenalties += 100;
+      if (activeTrafficCount > 0) {
+        lives = Math.max(0, lives - 10);
+        if (livesEl) livesEl.textContent = "ŽIVOTY " + lives;
+      }
       if (hintEl) {
         hintEl.textContent = "KOLIZE! ZPOMALIL JSI";
         hintEl.style.color = "#ff6875";
@@ -1161,6 +1205,7 @@ function animate(now) {
           }
         }, 1100);
       }
+      if (activeTrafficCount > 0 && lives <= 0) finishGame();
     }
   });
 
