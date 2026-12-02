@@ -475,7 +475,7 @@ async function loadPlayerModel() {
   try {
     const { ColladaLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/ColladaLoader.js');
     const loader = new ColladaLoader();
-    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=16', resolve, undefined, reject));
+    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=18', resolve, undefined, reject));
     const model = collada.scene;
 
     // SketchUp exports line geometry for both construction edges and some lamp details.
@@ -540,7 +540,7 @@ async function loadPlayerModel() {
     // The silver panels use two source materials with the same paint color.
     // Add a restrained material self-light so reversed/uneven SketchUp normals
     // cannot make one half of the body appear charcoal while the other is silver.
-    const silverPaintNames = new Set(["_1", "_2", "material_5"]);
+    const silverPaintNames = new Set(["_1", "_2", "material_5", "material_1"]);
     model.traverse(object => {
       if (!object.isMesh || !object.material) return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
