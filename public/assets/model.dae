@@ -2108,7 +2108,7 @@
                         <instance_material symbol="Material2" target="#ID27">
                             <bind_vertex_input semantic="UVSET0" input_semantic="TEXCOORD" input_set="0"/>
                         </instance_material>
-                        <instance_material symbol="Material3" target="#ID1133">
+                        <instance_material symbol="Material3" target="#ID27">
                             <bind_vertex_input semantic="UVSET0" input_semantic="TEXCOORD" input_set="0"/>
                         </instance_material>
                         <instance_material symbol="Material4" target="#ID1135">
