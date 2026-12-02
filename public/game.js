@@ -475,7 +475,7 @@ async function loadPlayerModel() {
   try {
     const { ColladaLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/ColladaLoader.js');
     const loader = new ColladaLoader();
-    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=21', resolve, undefined, reject));
+    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=20', resolve, undefined, reject));
     const model = collada.scene;
 
     // SketchUp exports line geometry for both construction edges and some lamp details.
@@ -537,40 +537,25 @@ async function loadPlayerModel() {
     model.position.z -= center.z;
     model.position.y -= bounds.min.y;
 
-    // Factory-style Fiat Stilo silver metallic paint. These five COLLADA
-    // materials are the body-shell/panel materials; glass, red lamps, plastic
-    // trim and wheel/rim materials deliberately remain untouched.
-    const silverPaintNames = new Set(["_1", "_2", "material_5", "material_1", "material_2"]);
-    const factorySilver = new THREE.Color(0xb7bdc3);
+    // The silver panels use two source materials with the same paint color.
+    // Add a restrained material self-light so reversed/uneven SketchUp normals
+    // cannot make one half of the body appear charcoal while the other is silver.
+    const silverPaintNames = new Set(["_1", "_2", "material_5", "material_1"]);
     model.traverse(object => {
       if (!object.isMesh || !object.material) return;
-      const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
-      const paintedMaterials = sourceMaterials.map(source => {
-        if (!source) return source;
-        if (!silverPaintNames.has(source.name)) {
-          source.side = THREE.DoubleSide;
-          return source;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (!material) continue;
+        material.side = THREE.DoubleSide;
+        if (silverPaintNames.has(material.name)) {
+          if (material.emissive && material.emissive.copy) {
+            material.emissive.copy(material.color).multiplyScalar(0.42);
+            material.emissiveIntensity = 0.7;
+          }
+          if ("roughness" in material) material.roughness = 0.48;
+          material.needsUpdate = true;
         }
-        // Use a real metallic PBR material instead of trying to make a
-        // Phong material look metallic by adding emissive light.
-        const paint = new THREE.MeshStandardMaterial({
-          name: source.name,
-          color: factorySilver,
-          metalness: 0.78,
-          roughness: 0.29,
-          side: THREE.DoubleSide
-        });
-        if (source.map) paint.map = source.map;
-        if (source.normalMap) paint.normalMap = source.normalMap;
-        if (source.aoMap) paint.aoMap = source.aoMap;
-        if (source.alphaMap) paint.alphaMap = source.alphaMap;
-        paint.transparent = source.transparent;
-        paint.opacity = source.opacity;
-        paint.depthWrite = source.depthWrite;
-        paint.needsUpdate = true;
-        return paint;
-      });
-      object.material = Array.isArray(object.material) ? paintedMaterials : paintedMaterials[0];
+      }
     });
 
 
