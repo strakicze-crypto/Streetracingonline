@@ -475,7 +475,7 @@ async function loadPlayerModel() {
   try {
     const { ColladaLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/ColladaLoader.js');
     const loader = new ColladaLoader();
-    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=19', resolve, undefined, reject));
+    const collada = await new Promise((resolve, reject) => loader.load('./assets/model.dae?v=20', resolve, undefined, reject));
     const model = collada.scene;
 
     // SketchUp exports line geometry for both construction edges and some lamp details.
